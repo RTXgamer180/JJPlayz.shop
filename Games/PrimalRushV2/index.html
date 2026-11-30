@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#10221a">
+  <title>Primal Rush VR</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header id="hud">
+    <div class="brand">PRIMAL RUSH <span>VR</span></div>
+    <div id="status">Desktop · WASD move · click to look</div>
+    <div class="stats"><span id="counter">CRYSTALS 0/8</span><span id="speed">0.0 m/s</span></div>
+  </header>
+  <div id="actions">
+    <button id="sound" class="hud-button">SOUND ON</button>
+    <button id="reset" class="hud-button">RESET</button>
+    <button id="pause" class="hud-button">PAUSE</button>
+  </div>
+  <div id="toast" aria-live="polite"></div>
+  <div id="crosshair"></div>
+  <main id="menu" class="visible">
+    <section class="panel">
+      <div class="eyebrow">WELCOME TO THE WILD</div>
+      <h1 id="menuTitle">PRIMAL <em>RUSH</em></h1>
+      <p id="menuText">Move with your hands. Climb anything you can reach. Explore the forest.</p>
+      <div class="buttons">
+        <button id="play">ENTER FOREST</button>
+        <button id="vr" class="secondary">ENTER VR</button>
+      </div>
+      <div class="instructions">
+        <div><b>VR</b><span>Move your hands into surfaces and push away. Trigger grabs toys and crystals.</span></div>
+        <div><b>PC</b><span>WASD move · mouse look · Space jump · E grab · Q release.</span></div>
+      </div>
+      <div class="small">Meta Quest browser recommended · WebXR needs HTTPS</div>
+    </section>
+  </main>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
