@@ -1,7 +1,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 // PRIMAL RUSH — WebXR gorilla-locomotion prototype
-// Arms-only visuals: no head, torso, body or legs are rendered. Only hands test world surfaces.
+// No avatar body parts or arm meshes are rendered; hidden controller poses drive movement.
 
 const $ = (id) => document.getElementById(id);
 const scene = new THREE.Scene();
@@ -36,7 +36,6 @@ const materials = {
   leaf: mat(0x287a42), leaf2: mat(0x459b4e), leaf3: mat(0x79b84d), rock: mat(0x687b75),
   rockDark: mat(0x394b4b), gold: mat(0xffc928, 0.28, { emissive: 0x493000 }),
   pink: mat(0xff5b9b, 0.3, { emissive: 0x39091a }), cyan: mat(0x35d7ed, 0.25, { emissive: 0x063b49 }),
-  fur: mat(0x303b43), muzzle: mat(0x829092), eye: mat(0xf4f4e8, 0.35), pupil: mat(0x101820, 0.25),
   orange: mat(0xff8a35, 0.35), violet: mat(0x9b75e8, 0.38)
 };
 
@@ -258,29 +257,14 @@ scene.add(rig);
 rig.add(camera);
 camera.position.set(0, 1.62, 0);
 
-// Arms-only player visuals. There is intentionally NO head, torso, body or legs.
-// Arm roots are positioned relative to the live headset pose, not a world-space avatar origin.
-function limb(parent, radius = 0.11) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, 1, 10), materials.fur);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  parent.add(mesh);
-  return mesh;
-}
-function setLimb(mesh, from, to) {
-  const direction = tmpC.subVectors(to, from);
-  const length = Math.max(0.05, direction.length());
-  mesh.position.copy(from).add(to).multiplyScalar(0.5);
-  mesh.scale.set(1, length, 1);
-  mesh.quaternion.setFromUnitVectors(Y_AXIS, direction.normalize());
-}
-const armUpper = [limb(scene, 0.135), limb(scene, 0.135)];
-const armLower = [limb(scene, 0.105), limb(scene, 0.105)];
+// No avatar body, head, legs or arms are rendered.
+// Small hand markers remain so the tracked controller positions are easy to see.
+const handMaterial = mat(0x263b43, 0.55, { metalness: 0.08 });
 const handVisuals = [];
 for (let i = 0; i < 2; i++) {
-  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10), materials.fur);
-  hand.castShadow = true;
-  hand.receiveShadow = true;
+  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), handMaterial);
+  hand.castShadow = false;
+  hand.receiveShadow = false;
   scene.add(hand);
   handVisuals.push(hand);
 }
@@ -451,7 +435,6 @@ controllers.forEach((controller, index) => {
 function updateHandLocomotion(dt) {
   pushDelta.set(0, 0, 0);
   let touching = false;
-  let supported = false;
   const isVR = renderer.xr.isPresenting;
   if (!isVR) rig.rotation.y = yaw;
 
@@ -487,7 +470,6 @@ function updateHandLocomotion(dt) {
 
       if (state.stickTimer > 0 && (surface || state.touching)) {
         touching = true;
-        if (surface && surface.normal.y > 0.45) supported = true;
         pushDelta.sub(handDelta);
         state.touching = true;
       } else {
@@ -511,8 +493,15 @@ function updateHandLocomotion(dt) {
     if (touchedCrystal) collectCrystal(touchedCrystal);
   }
 
-  // Desktop testing fallback. VR locomotion itself is entirely hand-driven.
-  if (!isVR) {
+  // Convert hand pushes into player velocity. Gravity is ALWAYS active, even
+  // while a hand is stuck to a wall; this prevents the player from hovering.
+  if (isVR) {
+    if (pushDelta.length() > 0.32) pushDelta.setLength(0.32);
+    if (touching && pushDelta.lengthSq() > 0) {
+      playerVelocity.addScaledVector(pushDelta, 1 / Math.max(dt, 0.001));
+      if (playerVelocity.length() > 10) playerVelocity.setLength(10);
+    }
+  } else {
     rig.rotation.y = yaw;
     camera.position.set(0, 1.62, 0);
     camera.rotation.order = 'YXZ';
@@ -531,36 +520,27 @@ function updateHandLocomotion(dt) {
     if (!keyState.KeyE) keyState._eLatch = false;
     if (keyState.KeyQ && !keyState._qLatch) { release(1); keyState._qLatch = true; }
     if (!keyState.KeyQ) keyState._qLatch = false;
-    touching = false;
   }
 
-  if (isVR) {
-    if (pushDelta.length() > 0.32) pushDelta.setLength(0.32);
-    if (touching) {
-      rig.position.add(pushDelta);
-      playerVelocity.copy(pushDelta).multiplyScalar(1 / Math.max(dt, 0.001));
-      if (supported && playerVelocity.y < 0) playerVelocity.y = 0;
-    } else {
-      playerVelocity.y -= GRAVITY * dt;
-      rig.position.addScaledVector(playerVelocity, dt);
-      playerVelocity.multiplyScalar(Math.pow(0.992, dt * 60));
-    }
-  } else {
-    playerVelocity.y -= GRAVITY * dt;
-    rig.position.addScaledVector(playerVelocity, dt);
-    playerVelocity.x *= Math.pow(0.90, dt * 60);
-    playerVelocity.z *= Math.pow(0.90, dt * 60);
-  }
+  // Semi-implicit integration: contact never disables gravity. A hand push
+  // changes velocity, then gravity and ground collision are resolved normally.
+  playerVelocity.y -= GRAVITY * dt;
+  rig.position.addScaledVector(playerVelocity, dt);
 
-  // Ground friction kills the unwanted ice-like drift while preserving short hand-run bursts.
-  if (rig.position.y <= 0.002) {
+  // Ground plane is at world Y=0. Clamp the rig's floor origin to it so the
+  // local-floor headset camera stays at its real tracked eye height above ground.
+  if (rig.position.y <= 0) {
     rig.position.y = 0;
     if (playerVelocity.y < 0) playerVelocity.y = 0;
-    const groundDrag = Math.exp(-15.5 * dt);
+    const groundDrag = Math.exp(-18.0 * dt);
     playerVelocity.x *= groundDrag;
     playerVelocity.z *= groundDrag;
-    if (Math.abs(playerVelocity.x) < 0.045) playerVelocity.x = 0;
-    if (Math.abs(playerVelocity.z) < 0.045) playerVelocity.z = 0;
+    if (Math.abs(playerVelocity.x) < 0.035) playerVelocity.x = 0;
+    if (Math.abs(playerVelocity.z) < 0.035) playerVelocity.z = 0;
+  } else {
+    const airDrag = Math.pow(0.997, dt * 60);
+    playerVelocity.x *= airDrag;
+    playerVelocity.z *= airDrag;
   }
 
   // Circular map boundary: the player cannot pass through the mountain ring.
@@ -587,44 +567,12 @@ function updateHandLocomotion(dt) {
   return horizontalSpeed;
 }
 
-function updateArms() {
+function updateHands() {
   const isVR = renderer.xr.isPresenting;
-  const activeCamera = isVR ? renderer.xr.getCamera(camera) : camera;
-  activeCamera.updateMatrixWorld(true);
-
-  // This anchor is deliberately BELOW and slightly BEHIND the headset.
-  // Because the offset is rotated by the headset quaternion, looking down
-  // carries the hidden arm roots behind the player instead of leaving them
-  // floating in front of the camera.
-  const cameraPosition = activeCamera.getWorldPosition(new THREE.Vector3());
-  const cameraQuaternion = activeCamera.getWorldQuaternion(new THREE.Quaternion());
-  const cameraRight = new THREE.Vector3(1, 0, 0).applyQuaternion(cameraQuaternion);
-
   for (let i = 0; i < 2; i++) {
-    const side = i === 0 ? -1 : 1;
-    const shoulderOffset = new THREE.Vector3(side * 0.22, -0.48, 0.12);
-    const shoulder = shoulderOffset.applyQuaternion(cameraQuaternion).add(cameraPosition);
-
-    let handPosition;
-    if (isVR) {
-      handPosition = controllerWorld(controllers[i]);
-    } else {
-      // Desktop proxy hands stay low in the view so the arms remain visible while testing.
-      const desktopOffset = new THREE.Vector3(side * 0.43, -0.72, -0.62);
-      handPosition = desktopOffset.applyQuaternion(cameraQuaternion).add(cameraPosition);
-    }
-
-    const elbow = shoulder.clone().lerp(handPosition, 0.52);
-    elbow.addScaledVector(cameraRight, side * 0.095);
-    elbow.y -= 0.035;
-
-    setLimb(armUpper[i], shoulder, elbow);
-    setLimb(armLower[i], elbow, handPosition);
-    handVisuals[i].position.copy(handPosition);
-    handVisuals[i].quaternion.copy(cameraQuaternion);
-    handVisuals[i].visible = true;
-    armUpper[i].visible = true;
-    armLower[i].visible = true;
+    const position = isVR ? controllerWorld(controllers[i]) : desktopHandWorld(i);
+    handVisuals[i].position.copy(position);
+    handVisuals[i].visible = isVR;
   }
 }
 
@@ -735,7 +683,7 @@ renderer.setAnimationLoop((now) => {
   const time = now / 1000;
   if (started && !paused) {
     const speed = updateHandLocomotion(dt);
-    updateArms();
+    updateHands();
     updateObjects(dt, time);
   }
   renderer.render(scene, camera);
