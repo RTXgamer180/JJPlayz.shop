@@ -1,6 +1,6 @@
 # Primal Rush VR
 
-A colorful Gorilla-Tag-inspired WebXR locomotion prototype built with Three.js. It is designed to be hosted as a static site on GitHub Pages.
+A colorful Gorilla-Tag-inspired WebXR locomotion prototype built with Three.js. Version 4 uses arms-and-hands-only visuals, with no head or body mesh. It is designed to be hosted as a static site on GitHub Pages.
 
 ## What's included
 - WebXR immersive VR entry for compatible Meta Quest browsers.
@@ -8,7 +8,8 @@ A colorful Gorilla-Tag-inspired WebXR locomotion prototype built with Three.js. 
 - Momentum, reduced gravity (6.4 m/s²), strong ground friction to stop ice-like sliding, and a speed readout.
 - 0.20-second hand-stick assist to preserve contact briefly when a hand slips off a wall.
 - Large mountain ring around the map and a circular movement boundary.
-- A visual gorilla avatar with torso, a headset-following head, eyes, arms and hands. It has no legs: VR movement is hand-driven.
+- Arms-and-hands-only player visuals: no head, torso, body or legs are rendered.
+- Arm roots are anchored to the live headset pose, below and slightly behind the camera. Looking down rotates those hidden roots behind the player, while tracked hands determine the visible arm endpoints.
 - Hand-only world collision checks. The avatar body and camera do not collide with the environment.
 - Forest clearing, climbable trunks, parkour ledges, boulders, cave tunnel and waterfall landmark.
 - Floating crystals to collect and throwable toys to pick up and release.

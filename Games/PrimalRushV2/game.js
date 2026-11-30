@@ -1,7 +1,7 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
 
 // PRIMAL RUSH — WebXR gorilla-locomotion prototype
-// The avatar is visual only. Only the hands test world surfaces; the body and camera never collide.
+// Arms-only visuals: no head, torso, body or legs are rendered. Only hands test world surfaces.
 
 const $ = (id) => document.getElementById(id);
 const scene = new THREE.Scene();
@@ -251,32 +251,21 @@ makeToy(1.35, 1.1, -2.3, 'pinecone');
 makeToy(3.0, 1.2, -6.0, 'cube');
 makeToy(-8.5, 3.2, -7.0, 'orb');
 
-// Player rig — camera and controllers move with the rig. The avatar has no collider.
+// Player rig — camera and controllers move with the rig. There is no rendered body collider or body mesh.
 const rig = new THREE.Group();
 rig.position.set(0, 0, 5);
 scene.add(rig);
 rig.add(camera);
 camera.position.set(0, 1.62, 0);
 
-const avatar = new THREE.Group();
-rig.add(avatar);
-function makeBodySphere(parent, x, y, z, sx, sy, sz, material) {
-  const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 14), material);
-  mesh.position.set(x, y, z); mesh.scale.set(sx, sy, sz); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh);
-  return mesh;
-}
-const torso = makeBodySphere(avatar, 0, 1.02, 0.02, 0.37, 0.43, 0.3, materials.fur);
-const head = new THREE.Group(); avatar.add(head);
-makeBodySphere(head, 0, 0, -0.015, 0.29, 0.3, 0.27, materials.fur);
-makeBodySphere(head, 0, -0.13, -0.245, 0.19, 0.12, 0.08, materials.muzzle);
-for (const side of [-1, 1]) {
-  makeBodySphere(head, side * 0.115, 0.05, -0.238, 0.057, 0.065, 0.035, materials.eye);
-  makeBodySphere(head, side * 0.115, 0.05, -0.272, 0.026, 0.04, 0.018, materials.pupil);
-  makeBodySphere(avatar, side * 0.34, 1.08, 0.02, 0.14, 0.17, 0.15, materials.fur);
-}
+// Arms-only player visuals. There is intentionally NO head, torso, body or legs.
+// Arm roots are positioned relative to the live headset pose, not a world-space avatar origin.
 function limb(parent, radius = 0.11) {
   const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, 1, 10), materials.fur);
-  mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
 }
 function setLimb(mesh, from, to) {
   const direction = tmpC.subVectors(to, from);
@@ -285,13 +274,15 @@ function setLimb(mesh, from, to) {
   mesh.scale.set(1, length, 1);
   mesh.quaternion.setFromUnitVectors(Y_AXIS, direction.normalize());
 }
-const armUpper = [limb(avatar, 0.135), limb(avatar, 0.135)];
-const armLower = [limb(avatar, 0.105), limb(avatar, 0.105)];
-// No legs: this is a hand-locomotion gorilla avatar, not a running biped.
+const armUpper = [limb(scene, 0.135), limb(scene, 0.135)];
+const armLower = [limb(scene, 0.105), limb(scene, 0.105)];
 const handVisuals = [];
 for (let i = 0; i < 2; i++) {
   const hand = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10), materials.fur);
-  hand.castShadow = true; avatar.add(hand); handVisuals.push(hand);
+  hand.castShadow = true;
+  hand.receiveShadow = true;
+  scene.add(hand);
+  handVisuals.push(hand);
 }
 
 const controllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
@@ -477,7 +468,6 @@ function updateHandLocomotion(dt) {
         state.held.position.copy(position).add(new THREE.Vector3(0, -0.035, 0));
         state.held.userData.velocity.set(0, 0, 0);
       }
-      handVisuals[i].position.copy(rig.worldToLocal(position.clone())).applyAxisAngle(Y_AXIS, -avatar.rotation.y);
       continue;
     }
 
@@ -515,7 +505,6 @@ function updateHandLocomotion(dt) {
       state.held.position.copy(position).add(new THREE.Vector3(0, -0.035, 0));
       state.held.userData.velocity.set(0, 0, 0);
     }
-    handVisuals[i].position.copy(rig.worldToLocal(position.clone())).applyAxisAngle(Y_AXIS, -avatar.rotation.y);
 
     // Touching a collectible with a VR palm collects it without needing a button.
     const touchedCrystal = collectibles.find(item => !item.userData.collected && item.position.distanceTo(position) < 0.28);
@@ -598,47 +587,45 @@ function updateHandLocomotion(dt) {
   return horizontalSpeed;
 }
 
-function updateAvatar(time, speed) {
+function updateArms() {
   const isVR = renderer.xr.isPresenting;
   const activeCamera = isVR ? renderer.xr.getCamera(camera) : camera;
-  rig.updateMatrixWorld(true);
   activeCamera.updateMatrixWorld(true);
 
-  // Turn the full body with the headset, then let the head follow pitch and roll.
-  const cameraWorldQuaternion = activeCamera.getWorldQuaternion(new THREE.Quaternion());
-  const rigWorldQuaternion = rig.getWorldQuaternion(new THREE.Quaternion());
-  const cameraLocalQuaternion = rigWorldQuaternion.invert().multiply(cameraWorldQuaternion);
-  const cameraEuler = new THREE.Euler().setFromQuaternion(cameraLocalQuaternion, 'YXZ');
-  avatar.rotation.y = cameraEuler.y;
-  head.rotation.set(cameraEuler.x, 0, cameraEuler.z, 'YXZ');
+  // This anchor is deliberately BELOW and slightly BEHIND the headset.
+  // Because the offset is rotated by the headset quaternion, looking down
+  // carries the hidden arm roots behind the player instead of leaving them
+  // floating in front of the camera.
+  const cameraPosition = activeCamera.getWorldPosition(new THREE.Vector3());
+  const cameraQuaternion = activeCamera.getWorldQuaternion(new THREE.Quaternion());
+  const cameraRight = new THREE.Vector3(1, 0, 0).applyQuaternion(cameraQuaternion);
 
-  // Move the visual head with the real headset pose instead of leaving it fixed on the torso.
-  const cameraWorldPosition = activeCamera.getWorldPosition(new THREE.Vector3());
-  const cameraRigLocal = rig.worldToLocal(cameraWorldPosition.clone());
-  // Let the torso follow a little of the player's real head lean/crouch.
-  avatar.position.set(cameraRigLocal.x * 0.55, (cameraRigLocal.y - 1.62) * 0.45, cameraRigLocal.z * 0.55);
-  const headLocal = cameraRigLocal.clone().sub(avatar.position);
-  headLocal.add(new THREE.Vector3(0, -0.18, -0.015));
-  headLocal.applyAxisAngle(Y_AXIS, -avatar.rotation.y);
-  head.position.copy(headLocal);
-
-  const shoulderL = new THREE.Vector3(-0.25, 1.17, 0.015);
-  const shoulderR = new THREE.Vector3(0.25, 1.17, 0.015);
   for (let i = 0; i < 2; i++) {
-    const worldHand = isVR ? controllerWorld(controllers[i]) : desktopHandWorld(i);
-    const hand = rig.worldToLocal(worldHand.clone()).sub(avatar.position).applyAxisAngle(Y_AXIS, -avatar.rotation.y);
-    handVisuals[i].position.copy(hand);
-    const shoulder = i === 0 ? shoulderL : shoulderR;
-    const elbow = shoulder.clone().lerp(hand, 0.53);
-    elbow.x += i === 0 ? -0.10 : 0.10;
-    elbow.z += 0.05;
-    setLimb(armUpper[i], shoulder, elbow);
-    setLimb(armLower[i], elbow, hand);
-  }
+    const side = i === 0 ? -1 : 1;
+    const shoulderOffset = new THREE.Vector3(side * 0.22, -0.48, 0.12);
+    const shoulder = shoulderOffset.applyQuaternion(cameraQuaternion).add(cameraPosition);
 
-  // Slight body lean follows momentum; there are deliberately no legs/feet to animate.
-  torso.rotation.x = THREE.MathUtils.clamp(cameraEuler.x * 0.16 - playerVelocity.y * 0.025, -0.28, 0.28);
-  torso.rotation.z = THREE.MathUtils.clamp(-cameraEuler.z * 0.18 - playerVelocity.x * 0.018, -0.20, 0.20);
+    let handPosition;
+    if (isVR) {
+      handPosition = controllerWorld(controllers[i]);
+    } else {
+      // Desktop proxy hands stay low in the view so the arms remain visible while testing.
+      const desktopOffset = new THREE.Vector3(side * 0.43, -0.72, -0.62);
+      handPosition = desktopOffset.applyQuaternion(cameraQuaternion).add(cameraPosition);
+    }
+
+    const elbow = shoulder.clone().lerp(handPosition, 0.52);
+    elbow.addScaledVector(cameraRight, side * 0.095);
+    elbow.y -= 0.035;
+
+    setLimb(armUpper[i], shoulder, elbow);
+    setLimb(armLower[i], elbow, handPosition);
+    handVisuals[i].position.copy(handPosition);
+    handVisuals[i].quaternion.copy(cameraQuaternion);
+    handVisuals[i].visible = true;
+    armUpper[i].visible = true;
+    armLower[i].visible = true;
+  }
 }
 
 function updateObjects(dt, time) {
@@ -736,7 +723,7 @@ $('sound').addEventListener('click', () => {
 });
 $('reset').addEventListener('click', () => {
   rig.position.set(0, 0, 5); playerVelocity.set(0, 0, 0); yaw = 0; pitch = 0;
-  handStates.forEach(state => { state.previous = null; state.previousLocal = null; state.touching = false; state.stickTimer = 0; state.velocity.set(0, 0, 0); });
+  handStates.forEach(state => { state.previous = null; state.previousLocal = null; state.touching = false; state.stickTimer = 0; state.velocity.set(0, 0, 0); if (state.held) { state.held.userData.held = false; state.held = null; } });
   $('toast').textContent = 'BACK AT THE FOREST ENTRANCE'; $('toast').classList.add('show');
   window.setTimeout(() => $('toast').classList.remove('show'), 1100);
 });
@@ -748,7 +735,7 @@ renderer.setAnimationLoop((now) => {
   const time = now / 1000;
   if (started && !paused) {
     const speed = updateHandLocomotion(dt);
-    updateAvatar(time, speed);
+    updateArms();
     updateObjects(dt, time);
   }
   renderer.render(scene, camera);
