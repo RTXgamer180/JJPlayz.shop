@@ -27,3 +27,6 @@ button.secondary{background:#263b35;color:#fff;border:1px solid #9af65b77}
 #toast{position:fixed;z-index:4;left:50%;top:16%;transform:translate(-50%,-8px);padding:10px 18px;border-radius:99px;background:#12271deF;border:1px solid #9af65b;color:#d9ffbd;font-size:12px;font-weight:1000;letter-spacing:1px;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 @media(max-width:600px){#hud{top:10px;left:10px}.brand{font-size:16px}#actions{top:auto;bottom:12px;right:10px}.hud-button{padding:10px 9px}.instructions{grid-template-columns:1fr 1fr}.panel{padding:23px 18px}}
+
+/* Slightly clearer status line for the movement tuning. */
+#status{line-height:1.35}

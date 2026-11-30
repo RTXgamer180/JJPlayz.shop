@@ -49,6 +49,9 @@ const tmpB = new THREE.Vector3();
 const tmpC = new THREE.Vector3();
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const HAND_RADIUS = 0.16;
+const STICK_DURATION = 0.20; // seconds of hand adhesion after contact
+const GRAVITY = 6.4;          // softer than real-world gravity for easier climbing
+const MAP_RADIUS = 43.5;
 
 function addBox(x, y, z, sx, sy, sz, material, collide = true, castShadow = true) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), material);
@@ -153,7 +156,52 @@ const water = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 7), new THREE.MeshStan
 water.position.set(15, 3.5, -20);
 scene.add(water);
 addBox(15, 0.1, -22.8, 8, 0.2, 7, mat(0x287d94, 0.24), false, false);
+
 addBox(15, 3.7, -24.3, 5.8, 7.4, 0.45, materials.rock, true, false);
+
+// A continuous mountain skyline forms the playable world's outer border.
+// A circular hand collider and player clamp keep the player inside the map.
+colliders.push({ type: 'cylinder', x: 0, z: 0, yMin: -1, yMax: 34, radius: MAP_RADIUS });
+const snowMaterial = mat(0xd5e9e9, 0.95);
+const mountainMaterials = [materials.rockDark, materials.rock, mat(0x53656a)];
+for (let i = 0; i < 28; i++) {
+  const angle = (i / 28) * Math.PI * 2;
+  const radius = 52 + Math.sin(i * 2.17) * 2.0;
+  const x = Math.cos(angle) * radius;
+  const z = Math.sin(angle) * radius;
+  const height = 15 + (i % 5) * 2.3 + Math.sin(i * 1.31) * 2.0;
+  const baseRadius = 8.5 + (i % 3) * 1.1;
+  const mountain = new THREE.Mesh(
+    new THREE.ConeGeometry(baseRadius, height, 7, 2),
+    mountainMaterials[i % mountainMaterials.length]
+  );
+  mountain.position.set(x, height / 2 - 0.4, z);
+  mountain.rotation.y = angle * 0.7;
+  mountain.castShadow = true;
+  mountain.receiveShadow = true;
+  scene.add(mountain);
+  // Snow caps on taller peaks give the boundary a readable mountain silhouette.
+  if (height > 18) {
+    const capHeight = height * 0.25;
+    const cap = new THREE.Mesh(
+      new THREE.ConeGeometry(baseRadius * 0.34, capHeight, 7),
+      snowMaterial
+    );
+    cap.position.set(x, height - capHeight * 0.43, z);
+    cap.rotation.y = mountain.rotation.y;
+    cap.castShadow = true;
+    scene.add(cap);
+  }
+  // Smaller shoulders fill gaps between the tall peaks.
+  const shoulder = new THREE.Mesh(
+    new THREE.ConeGeometry(baseRadius * 0.82, height * 0.67, 7),
+    mountainMaterials[(i + 1) % mountainMaterials.length]
+  );
+  shoulder.position.set(x + Math.cos(angle + 0.32) * 6.2, height * 0.31, z + Math.sin(angle + 0.32) * 6.2);
+  shoulder.rotation.y = angle;
+  shoulder.castShadow = true;
+  scene.add(shoulder);
+}
 
 // Decorative signboards.
 const sign = addBox(0, 1.65, 1.6, 3.0, 1.1, 0.18, materials.barkLight, false);
@@ -219,11 +267,11 @@ function makeBodySphere(parent, x, y, z, sx, sy, sz, material) {
 }
 const torso = makeBodySphere(avatar, 0, 1.02, 0.02, 0.37, 0.43, 0.3, materials.fur);
 const head = new THREE.Group(); avatar.add(head);
-makeBodySphere(head, 0, 1.43, -0.015, 0.29, 0.3, 0.27, materials.fur);
-makeBodySphere(head, 0, 1.30, -0.245, 0.19, 0.12, 0.08, materials.muzzle);
+makeBodySphere(head, 0, 0, -0.015, 0.29, 0.3, 0.27, materials.fur);
+makeBodySphere(head, 0, -0.13, -0.245, 0.19, 0.12, 0.08, materials.muzzle);
 for (const side of [-1, 1]) {
-  makeBodySphere(head, side * 0.115, 1.48, -0.238, 0.057, 0.065, 0.035, materials.eye);
-  makeBodySphere(head, side * 0.115, 1.48, -0.272, 0.026, 0.04, 0.018, materials.pupil);
+  makeBodySphere(head, side * 0.115, 0.05, -0.238, 0.057, 0.065, 0.035, materials.eye);
+  makeBodySphere(head, side * 0.115, 0.05, -0.272, 0.026, 0.04, 0.018, materials.pupil);
   makeBodySphere(avatar, side * 0.34, 1.08, 0.02, 0.14, 0.17, 0.15, materials.fur);
 }
 function limb(parent, radius = 0.11) {
@@ -239,12 +287,7 @@ function setLimb(mesh, from, to) {
 }
 const armUpper = [limb(avatar, 0.135), limb(avatar, 0.135)];
 const armLower = [limb(avatar, 0.105), limb(avatar, 0.105)];
-const legUpper = [limb(avatar, 0.12), limb(avatar, 0.12)];
-const legLower = [limb(avatar, 0.095), limb(avatar, 0.095)];
-const feet = [
-  makeBodySphere(avatar, -0.14, 0.12, -0.02, 0.15, 0.12, 0.24, materials.fur),
-  makeBodySphere(avatar, 0.14, 0.12, -0.02, 0.15, 0.12, 0.24, materials.fur)
-];
+// No legs: this is a hand-locomotion gorilla avatar, not a running biped.
 const handVisuals = [];
 for (let i = 0; i < 2; i++) {
   const hand = new THREE.Mesh(new THREE.SphereGeometry(0.135, 14, 10), materials.fur);
@@ -253,7 +296,7 @@ for (let i = 0; i < 2; i++) {
 
 const controllers = [renderer.xr.getController(0), renderer.xr.getController(1)];
 rig.add(controllers[0], controllers[1]);
-const handStates = controllers.map(() => ({ previous: null, velocity: new THREE.Vector3(), touching: false, held: null, squeeze: false }));
+const handStates = controllers.map(() => ({ previous: null, previousLocal: null, velocity: new THREE.Vector3(), touching: false, stickTimer: 0, held: null, squeeze: false }));
 const playerVelocity = new THREE.Vector3();
 const pushDelta = new THREE.Vector3();
 const keyState = Object.create(null);
@@ -418,11 +461,15 @@ function updateHandLocomotion(dt) {
   pushDelta.set(0, 0, 0);
   let touching = false;
   let supported = false;
-  if (!renderer.xr.isPresenting) rig.rotation.y = yaw;
+  const isVR = renderer.xr.isPresenting;
+  if (!isVR) rig.rotation.y = yaw;
+
   for (let i = 0; i < controllers.length; i++) {
     const state = handStates[i];
-    const position = renderer.xr.isPresenting ? controllerWorld(controllers[i]) : desktopHandWorld(i);
-    if (!renderer.xr.isPresenting) {
+    const controller = controllers[i];
+    const position = isVR ? controllerWorld(controller) : desktopHandWorld(i);
+
+    if (!isVR) {
       if (state.previous) state.velocity.copy(position).sub(state.previous).multiplyScalar(1 / Math.max(dt, 0.001));
       else state.velocity.set(0, 0, 0);
       state.previous = position.clone();
@@ -430,47 +477,53 @@ function updateHandLocomotion(dt) {
         state.held.position.copy(position).add(new THREE.Vector3(0, -0.035, 0));
         state.held.userData.velocity.set(0, 0, 0);
       }
-      handVisuals[i].position.copy(rig.worldToLocal(position.clone()));
+      handVisuals[i].position.copy(rig.worldToLocal(position.clone())).applyAxisAngle(Y_AXIS, -avatar.rotation.y);
       continue;
     }
-    if (renderer.xr.isPresenting) {
-      const touchedCrystal = collectibles.find(item => !item.userData.collected && item.position.distanceTo(position) < 0.28);
-      if (touchedCrystal) collectCrystal(touchedCrystal);
-    }
+
+    const localPose = controller.position.clone();
     if (state.previous) {
       const handDelta = position.clone().sub(state.previous);
       state.velocity.copy(handDelta).multiplyScalar(1 / Math.max(dt, 0.001));
       const surface = closestSurface(position);
-      if (surface && state.touching) {
-        const movingAway = handDelta.dot(surface.normal) > 0.035;
-        if (movingAway) state.touching = false;
-        else {
-          touching = true;
-          if (surface.normal.y > 0.45) supported = true;
-          pushDelta.addScaledVector(handDelta, -1);
-        }
-      } else if (surface && handDelta.dot(surface.normal) < -0.002) {
-        state.touching = true;
+      const localDelta = state.previousLocal ? localPose.clone().sub(state.previousLocal) : new THREE.Vector3();
+      const worldTrackedDelta = localDelta.applyQuaternion(rig.getWorldQuaternion(new THREE.Quaternion()));
+      const movingAwayFromSurface = Boolean(surface && worldTrackedDelta.dot(surface.normal) > 0.035);
+
+      // Contact refreshes a 0.20 second adhesion window. If the hand slips off,
+      // the window briefly keeps the palm planted so wall climbs don't instantly fail.
+      if (surface && !movingAwayFromSurface) state.stickTimer = STICK_DURATION;
+      else state.stickTimer = Math.max(0, state.stickTimer - dt);
+
+      if (state.stickTimer > 0 && (surface || state.touching)) {
         touching = true;
-        if (surface.normal.y > 0.45) supported = true;
-        pushDelta.addScaledVector(handDelta, -1);
+        if (surface && surface.normal.y > 0.45) supported = true;
+        pushDelta.sub(handDelta);
+        state.touching = true;
       } else {
         state.touching = false;
       }
     } else {
       state.velocity.set(0, 0, 0);
-      state.touching = Boolean(closestSurface(position));
+      const surface = closestSurface(position);
+      state.touching = Boolean(surface);
+      if (surface) state.stickTimer = STICK_DURATION;
     }
+
+    state.previousLocal = localPose;
     if (state.held) {
       state.held.position.copy(position).add(new THREE.Vector3(0, -0.035, 0));
       state.held.userData.velocity.set(0, 0, 0);
     }
-    const localPosition = rig.worldToLocal(position.clone());
-    handVisuals[i].position.copy(localPosition);
+    handVisuals[i].position.copy(rig.worldToLocal(position.clone())).applyAxisAngle(Y_AXIS, -avatar.rotation.y);
+
+    // Touching a collectible with a VR palm collects it without needing a button.
+    const touchedCrystal = collectibles.find(item => !item.userData.collected && item.position.distanceTo(position) < 0.28);
+    if (touchedCrystal) collectCrystal(touchedCrystal);
   }
 
-  // Desktop testing uses a conventional keyboard fallback; VR uses the hand solver above.
-  if (!renderer.xr.isPresenting) {
+  // Desktop testing fallback. VR locomotion itself is entirely hand-driven.
+  if (!isVR) {
     rig.rotation.y = yaw;
     camera.position.set(0, 1.62, 0);
     camera.rotation.order = 'YXZ';
@@ -481,7 +534,7 @@ function updateHandLocomotion(dt) {
     if (keyState.KeyS || keyState.ArrowDown) playerVelocity.addScaledVector(forward, -14 * dt);
     if (keyState.KeyA || keyState.ArrowLeft) playerVelocity.addScaledVector(right, -14 * dt);
     if (keyState.KeyD || keyState.ArrowRight) playerVelocity.addScaledVector(right, 14 * dt);
-    if (keyState.Space && rig.position.y <= 0.001) playerVelocity.y = 5.6;
+    if (keyState.Space && rig.position.y <= 0.001) playerVelocity.y = 4.8;
     if (keyState.KeyE && !keyState._eLatch) {
       if (handStates[1].held) release(1); else grab(1);
       keyState._eLatch = true;
@@ -492,29 +545,51 @@ function updateHandLocomotion(dt) {
     touching = false;
   }
 
-  if (renderer.xr.isPresenting) {
-    if (pushDelta.length() > 0.28) pushDelta.setLength(0.28);
+  if (isVR) {
+    if (pushDelta.length() > 0.32) pushDelta.setLength(0.32);
     if (touching) {
       rig.position.add(pushDelta);
-      if (pushDelta.lengthSq() > 1e-7) playerVelocity.copy(pushDelta).multiplyScalar(1 / Math.max(dt, 0.001));
-      else playerVelocity.multiplyScalar(0.12);
+      playerVelocity.copy(pushDelta).multiplyScalar(1 / Math.max(dt, 0.001));
       if (supported && playerVelocity.y < 0) playerVelocity.y = 0;
-      rig.updateMatrixWorld(true);
-      // Reset previous controller positions after moving the rig, preventing a false second push.
-      } else {
-      playerVelocity.y -= 9.8 * dt;
+    } else {
+      playerVelocity.y -= GRAVITY * dt;
       rig.position.addScaledVector(playerVelocity, dt);
-      playerVelocity.multiplyScalar(Math.pow(0.986, dt * 60));
+      playerVelocity.multiplyScalar(Math.pow(0.992, dt * 60));
     }
   } else {
-    playerVelocity.y -= 9.8 * dt;
+    playerVelocity.y -= GRAVITY * dt;
     rig.position.addScaledVector(playerVelocity, dt);
-    playerVelocity.x *= Math.pow(0.82, dt * 60);
-    playerVelocity.z *= Math.pow(0.82, dt * 60);
-    playerVelocity.y *= Math.pow(0.995, dt * 60);
+    playerVelocity.x *= Math.pow(0.90, dt * 60);
+    playerVelocity.z *= Math.pow(0.90, dt * 60);
   }
+
+  // Ground friction kills the unwanted ice-like drift while preserving short hand-run bursts.
+  if (rig.position.y <= 0.002) {
+    rig.position.y = 0;
+    if (playerVelocity.y < 0) playerVelocity.y = 0;
+    const groundDrag = Math.exp(-15.5 * dt);
+    playerVelocity.x *= groundDrag;
+    playerVelocity.z *= groundDrag;
+    if (Math.abs(playerVelocity.x) < 0.045) playerVelocity.x = 0;
+    if (Math.abs(playerVelocity.z) < 0.045) playerVelocity.z = 0;
+  }
+
+  // Circular map boundary: the player cannot pass through the mountain ring.
+  const radialDistance = Math.hypot(rig.position.x, rig.position.z);
+  if (radialDistance > MAP_RADIUS) {
+    const nx = rig.position.x / radialDistance;
+    const nz = rig.position.z / radialDistance;
+    rig.position.x = nx * MAP_RADIUS;
+    rig.position.z = nz * MAP_RADIUS;
+    const outwardSpeed = playerVelocity.x * nx + playerVelocity.z * nz;
+    if (outwardSpeed > 0) {
+      playerVelocity.x -= nx * outwardSpeed;
+      playerVelocity.z -= nz * outwardSpeed;
+    }
+  }
+
   if (rig.position.y < 0) { rig.position.y = 0; if (playerVelocity.y < 0) playerVelocity.y = 0; }
-  if (renderer.xr.isPresenting) {
+  if (isVR) {
     rig.updateMatrixWorld(true);
     controllers.forEach((controller, i) => { handStates[i].previous = controllerWorld(controller); });
   }
@@ -525,15 +600,33 @@ function updateHandLocomotion(dt) {
 
 function updateAvatar(time, speed) {
   const isVR = renderer.xr.isPresenting;
-  const walk = Math.sin(time * 9) * Math.min(1, speed / 3.2) * 0.38;
-  head.rotation.y = isVR ? 0 : -yaw * 0.16;
-  head.rotation.x = isVR ? 0 : pitch * 0.12;
+  const activeCamera = isVR ? renderer.xr.getCamera(camera) : camera;
+  rig.updateMatrixWorld(true);
+  activeCamera.updateMatrixWorld(true);
+
+  // Turn the full body with the headset, then let the head follow pitch and roll.
+  const cameraWorldQuaternion = activeCamera.getWorldQuaternion(new THREE.Quaternion());
+  const rigWorldQuaternion = rig.getWorldQuaternion(new THREE.Quaternion());
+  const cameraLocalQuaternion = rigWorldQuaternion.invert().multiply(cameraWorldQuaternion);
+  const cameraEuler = new THREE.Euler().setFromQuaternion(cameraLocalQuaternion, 'YXZ');
+  avatar.rotation.y = cameraEuler.y;
+  head.rotation.set(cameraEuler.x, 0, cameraEuler.z, 'YXZ');
+
+  // Move the visual head with the real headset pose instead of leaving it fixed on the torso.
+  const cameraWorldPosition = activeCamera.getWorldPosition(new THREE.Vector3());
+  const cameraRigLocal = rig.worldToLocal(cameraWorldPosition.clone());
+  // Let the torso follow a little of the player's real head lean/crouch.
+  avatar.position.set(cameraRigLocal.x * 0.55, (cameraRigLocal.y - 1.62) * 0.45, cameraRigLocal.z * 0.55);
+  const headLocal = cameraRigLocal.clone().sub(avatar.position);
+  headLocal.add(new THREE.Vector3(0, -0.18, -0.015));
+  headLocal.applyAxisAngle(Y_AXIS, -avatar.rotation.y);
+  head.position.copy(headLocal);
+
   const shoulderL = new THREE.Vector3(-0.25, 1.17, 0.015);
   const shoulderR = new THREE.Vector3(0.25, 1.17, 0.015);
   for (let i = 0; i < 2; i++) {
-    let hand;
-    if (isVR) hand = rig.worldToLocal(controllerWorld(controllers[i]));
-    else hand = rig.worldToLocal(desktopHandWorld(i));
+    const worldHand = isVR ? controllerWorld(controllers[i]) : desktopHandWorld(i);
+    const hand = rig.worldToLocal(worldHand.clone()).sub(avatar.position).applyAxisAngle(Y_AXIS, -avatar.rotation.y);
     handVisuals[i].position.copy(hand);
     const shoulder = i === 0 ? shoulderL : shoulderR;
     const elbow = shoulder.clone().lerp(hand, 0.53);
@@ -542,17 +635,10 @@ function updateAvatar(time, speed) {
     setLimb(armUpper[i], shoulder, elbow);
     setLimb(armLower[i], elbow, hand);
   }
-  for (let i = 0; i < 2; i++) {
-    const side = i === 0 ? -1 : 1;
-    const hip = new THREE.Vector3(side * 0.15, 0.72, 0.035);
-    const knee = new THREE.Vector3(side * 0.16, 0.39 + walk * (i === 0 ? 1 : -1) * 0.5, 0.05);
-    const ankle = new THREE.Vector3(side * 0.16, 0.13, -0.04 + walk * (i === 0 ? -1 : 1) * 0.18);
-    setLimb(legUpper[i], hip, knee);
-    setLimb(legLower[i], knee, ankle);
-    feet[i].position.copy(ankle).add(new THREE.Vector3(0, -0.02, -0.08));
-  }
-  // A subtle body bob makes the avatar feel less static.
-  torso.position.y = 1.02 + Math.min(0.035, speed * 0.006) * Math.sin(time * 12);
+
+  // Slight body lean follows momentum; there are deliberately no legs/feet to animate.
+  torso.rotation.x = THREE.MathUtils.clamp(cameraEuler.x * 0.16 - playerVelocity.y * 0.025, -0.28, 0.28);
+  torso.rotation.z = THREE.MathUtils.clamp(-cameraEuler.z * 0.18 - playerVelocity.x * 0.018, -0.20, 0.20);
 }
 
 function updateObjects(dt, time) {
@@ -650,7 +736,7 @@ $('sound').addEventListener('click', () => {
 });
 $('reset').addEventListener('click', () => {
   rig.position.set(0, 0, 5); playerVelocity.set(0, 0, 0); yaw = 0; pitch = 0;
-  handStates.forEach(state => { state.previous = null; state.touching = false; state.velocity.set(0, 0, 0); });
+  handStates.forEach(state => { state.previous = null; state.previousLocal = null; state.touching = false; state.stickTimer = 0; state.velocity.set(0, 0, 0); });
   $('toast').textContent = 'BACK AT THE FOREST ENTRANCE'; $('toast').classList.add('show');
   window.setTimeout(() => $('toast').classList.remove('show'), 1100);
 });

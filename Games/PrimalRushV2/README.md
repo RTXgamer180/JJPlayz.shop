@@ -5,8 +5,10 @@ A colorful Gorilla-Tag-inspired WebXR locomotion prototype built with Three.js. 
 ## What's included
 - WebXR immersive VR entry for compatible Meta Quest browsers.
 - Hand-contact locomotion: moving a hand against a nearby surface pushes the player in the opposite direction.
-- Momentum, gravity, friction and a speed readout.
-- A visual gorilla avatar with torso, head, eyes, arms, hands and animated legs.
+- Momentum, reduced gravity (6.4 m/s²), strong ground friction to stop ice-like sliding, and a speed readout.
+- 0.20-second hand-stick assist to preserve contact briefly when a hand slips off a wall.
+- Large mountain ring around the map and a circular movement boundary.
+- A visual gorilla avatar with torso, a headset-following head, eyes, arms and hands. It has no legs: VR movement is hand-driven.
 - Hand-only world collision checks. The avatar body and camera do not collide with the environment.
 - Forest clearing, climbable trunks, parkour ledges, boulders, cave tunnel and waterfall landmark.
 - Floating crystals to collect and throwable toys to pick up and release.
@@ -22,7 +24,7 @@ A colorful Gorilla-Tag-inspired WebXR locomotion prototype built with Three.js. 
 
 ## Controls
 ### Meta Quest VR
-- Move your hands into a floor, tree trunk, rock or platform and push away to move.
+- Move your hands into a floor, tree trunk, rock or platform and push away to run and climb. Hands keep contact for up to 0.20 seconds after slipping off.
 - Trigger/select near a toy to pick it up; trigger/select again or squeeze-release to drop/throw it.
 - Touch a floating crystal with a hand to collect it.
 
@@ -35,7 +37,7 @@ A colorful Gorilla-Tag-inspired WebXR locomotion prototype built with Three.js. 
 - Escape: pause/resume.
 
 ## Technical notes
-- This is still a prototype, not a finished production game. Hand collision uses simplified static shape tests rather than a full continuous physics solver. The gorilla model is locally animated and visual-only; it does not block the camera or movement.
+- This is still a prototype, not a finished production game. Hand collision uses simplified static shape tests plus a 0.20-second adhesion assist rather than a full continuous physics solver. The gorilla model is visual-only; it does not block the camera or movement. The head and body yaw now follow the headset, and the head follows headset position, pitch and roll, while the torso follows headset lean and crouch.
 - The current build is single-player. Online multiplayer, cosmetics, save data, advanced hand tracking, polished character rigging and optimized authored map assets are not included yet.
 - Three.js is loaded from jsDelivr, so the first load needs an internet connection.
 - WebXR immersive sessions require HTTPS and a supported browser/headset.
